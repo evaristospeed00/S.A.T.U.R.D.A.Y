@@ -2,7 +2,7 @@
 # MARK XXV — Flight Finder
 #
 # Searches for flights using Google Flights via browser_control.
-# Results are spoken by JARVIS. Optionally saved to Notepad or opened in browser.
+# Results are spoken by Saturday. Optionally saved to Notepad or opened in browser.
 #
 # Flow:
 #   1. Parse origin, destination, date, passengers from parameters
@@ -71,9 +71,9 @@ def _parse_date(raw: str) -> str:
             return val.strftime("%Y-%m-%d")
 
     try:
-        import google.generativeai as genai
-        genai.configure(api_key=_get_api_key())
-        model    = genai.GenerativeModel("gemini-2.5-flash-lite")
+        from core.ollama_client import GenerativeModel as genai_GenerativeModel, configure as genai_configure
+        genai_configure(api_key=_get_api_key())
+        model    = genai_GenerativeModel("gemini-2.5-flash-lite")
         today_str = today.strftime("%Y-%m-%d")
         response = model.generate_content(
             f"Today is {today_str}. Convert this date to YYYY-MM-DD format: '{raw}'. "
@@ -181,10 +181,10 @@ def _parse_flights_with_gemini(
     Sends raw page text to Gemini and extracts structured flight data.
     Returns list of flight dicts.
     """
-    import google.generativeai as genai
+    from core.ollama_client import GenerativeModel as genai_GenerativeModel, configure as genai_configure
 
-    genai.configure(api_key=_get_api_key())
-    model = genai.GenerativeModel(
+    genai_configure(api_key=_get_api_key())
+    model = genai_GenerativeModel(
         model_name="gemini-2.5-flash",
         system_instruction=(
             "You are a flight data extraction expert. "
@@ -226,10 +226,10 @@ def _format_spoken(
     if not flights:
         return (
             f"I couldn't find any flights from {origin} to {destination} "
-            f"on {date}, sir. The page may not have loaded correctly."
+            f"on {date}. The page may not have loaded correctly."
         )
 
-    lines = [f"Here are the flights from {origin} to {destination} on {date}, sir."]
+    lines = [f"Here are the flights from {origin} to {destination} on {date}."]
 
     for i, f in enumerate(flights[:5], 1):
         airline   = f.get("airline",   "Unknown airline")
@@ -370,9 +370,9 @@ def flight_finder(
     save        = params.get("save", False)
 
     if not origin or not destination:
-        return "Please provide both origin and destination, sir."
+        return "Please provide both origin and destination."
     if not date_raw:
-        return "Please provide a departure date, sir."
+        return "Please provide a departure date."
 
     date        = _parse_date(date_raw)
     return_date = _parse_date(return_raw) if return_raw else None
@@ -381,7 +381,7 @@ def flight_finder(
         player.write_log(f"[FlightFinder] {origin} → {destination} on {date}")
 
     if speak:
-        speak(f"Searching flights from {origin} to {destination} on {date}, sir.")
+        speak(f"Searching flights from {origin} to {destination} on {date}.")
 
     print(f"[FlightFinder] ▶️ {origin} → {destination} | {date} | {cabin} | {passengers} pax")
 
@@ -392,7 +392,7 @@ def flight_finder(
         )
 
         if not raw_text:
-            return "Could not retrieve flight data, sir. The page may not have loaded."
+            return "Could not retrieve flight data. The page may not have loaded."
 
         if speak:
             speak("Analysing the results now.")
@@ -416,4 +416,4 @@ def flight_finder(
 
     except Exception as e:
         print(f"[FlightFinder] ❌ Error: {e}")
-        return f"Flight search failed, sir: {e}"
+        return f"Flight search failed: {e}"

@@ -27,10 +27,10 @@ def _get_api_key() -> str:
         return json.load(f)["gemini_api_key"]
 
 def _run_generated_code(description: str, speak: Callable | None = None) -> str:
-    import google.generativeai as genai
+    from core.ollama_client import GenerativeModel as genai_GenerativeModel, configure as genai_configure
 
     if speak:
-        speak("Writing custom code for this task, sir.")
+        speak("Writing custom code for this task.")
 
     home      = Path.home()
     desktop   = home / "Desktop"
@@ -46,8 +46,8 @@ def _run_generated_code(description: str, speak: Callable | None = None) -> str:
         except Exception:
             pass
 
-    genai.configure(api_key=_get_api_key())
-    model = genai.GenerativeModel(
+    genai_configure(api_key=_get_api_key())
+    model = genai_GenerativeModel(
         model_name="gemini-2.5-flash",
         system_instruction=(
             "You are an expert Python developer. "
@@ -128,9 +128,9 @@ def _inject_context(params: dict, tool: str, step_results: dict, goal: str = "")
 
     return params
 def _detect_language(text: str) -> str:
-    import google.generativeai as genai
-    genai.configure(api_key=_get_api_key())
-    model = genai.GenerativeModel("gemini-2.5-flash-lite")
+    from core.ollama_client import GenerativeModel as genai_GenerativeModel, configure as genai_configure
+    genai_configure(api_key=_get_api_key())
+    model = genai_GenerativeModel("gemini-2.5-flash-lite")
     try:
         response = model.generate_content(
             f"What language is this text written in? "
@@ -146,9 +146,9 @@ def _translate_to_goal_language(content: str, goal: str) -> str:
     if not goal:
         return content
     try:
-        import google.generativeai as genai
-        genai.configure(api_key=_get_api_key())
-        model = genai.GenerativeModel("gemini-2.5-flash")
+        from core.ollama_client import GenerativeModel as genai_GenerativeModel, configure as genai_configure
+        genai_configure(api_key=_get_api_key())
+        model = genai_GenerativeModel("gemini-2.5-flash")
 
         target_lang = _detect_language(goal)
         print(f"[Executor] 🌐 Translating to: {target_lang}")
@@ -269,7 +269,7 @@ class AgentExecutor:
             steps = plan.get("steps", [])
 
             if not steps:
-                msg = "I couldn't create a valid plan for this task, sir."
+                msg = "I couldn't create a valid plan for this task."
                 if speak: speak(msg)
                 return msg
 
@@ -279,7 +279,7 @@ class AgentExecutor:
 
             for step in steps:
                 if cancel_flag and cancel_flag.is_set():
-                    if speak: speak("Task cancelled, sir.")
+                    if speak: speak("Task cancelled.")
                     return "Task cancelled."
 
                 step_num = step.get("step", "?")
@@ -328,7 +328,7 @@ class AgentExecutor:
                             break
 
                         elif decision == ErrorDecision.ABORT:
-                            msg = f"Task aborted, sir. {recovery.get('reason', '')}"
+                            msg = f"Task aborted. {recovery.get('reason', '')}"
                             if speak: speak(msg)
                             return msg
 
@@ -337,7 +337,7 @@ class AgentExecutor:
                             if fix_suggestion and tool != "generated_code":
                                 try:
                                     fixed_step = generate_fix(step, error_msg, fix_suggestion)
-                                    if speak: speak("Trying an alternative approach, sir.")
+                                    if speak: speak("Trying an alternative approach.")
                                     res = _call_tool(
                                         fixed_step["tool"],
                                         fixed_step["parameters"],
@@ -367,27 +367,27 @@ class AgentExecutor:
                 return self._summarize(goal, completed_steps, speak)
 
             if replan_attempts >= self.MAX_REPLAN_ATTEMPTS:
-                msg = f"Task failed after {replan_attempts} replan attempts, sir."
+                msg = f"Task failed after {replan_attempts} replan attempts."
                 if speak: speak(msg)
                 return msg
 
-            if speak: speak("Adjusting my approach, sir.")
+            if speak: speak("Adjusting my approach.")
 
             replan_attempts += 1
             plan = replan(goal, completed_steps, failed_step, failed_error)
 
     def _summarize(self, goal: str, completed_steps: list, speak: Callable | None) -> str:
-        fallback = f"All done, sir. Completed {len(completed_steps)} steps for: {goal[:60]}."
+        fallback = f"All done. Completed {len(completed_steps)} steps for: {goal[:60]}."
         try:
-            import google.generativeai as genai
-            genai.configure(api_key=_get_api_key())
-            model     = genai.GenerativeModel(model_name="gemini-2.5-flash-lite")
+            from core.ollama_client import GenerativeModel as genai_GenerativeModel, configure as genai_configure
+            genai_configure(api_key=_get_api_key())
+            model     = genai_GenerativeModel(model_name="gemini-2.5-flash-lite")
             steps_str = "\n".join(f"- {s.get('description', '')}" for s in completed_steps)
             prompt    = (
                 f'User goal: "{goal}"\n'
                 f"Completed steps:\n{steps_str}\n\n"
                 "Write a single natural sentence summarizing what was accomplished. "
-                "Address the user as 'sir'. Be direct and positive."
+                "Do not call the user 'sir'. Be direct, warm, and positive."
             )
             response = model.generate_content(prompt)
             summary  = response.text.strip()

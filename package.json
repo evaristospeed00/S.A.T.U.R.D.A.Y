@@ -1,0 +1,11 @@
+{
+  "name": "S.A.T.U.R.D.A.Y",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Saturday desktop assistant launcher",
+  "scripts": {
+    "setup": "python setup.py",
+    "dev": "python main.py",
+    "doctor": "python -c \"import main; print('Saturday import OK')\""
+  }
+}

@@ -3,10 +3,12 @@ import threading
 import json
 import re
 import sys
+sys.stdout.reconfigure(encoding='utf-8', line_buffering=True)
 import traceback
 from pathlib import Path
 
-import pyaudio
+import numpy as np
+import sounddevice as sd
 from google import genai
 from google.genai import types
 import time 
@@ -41,18 +43,13 @@ BASE_DIR        = get_base_dir()
 API_CONFIG_PATH = BASE_DIR / "config" / "api_keys.json"
 PROMPT_PATH     = BASE_DIR / "core" / "prompt.txt"
 LIVE_MODEL          = "models/gemini-2.5-flash-native-audio-preview-12-2025"
-FORMAT              = pyaudio.paInt16
+FORMAT              = "int16"
 CHANNELS            = 1
 SEND_SAMPLE_RATE    = 16000
 RECEIVE_SAMPLE_RATE = 24000
 CHUNK_SIZE          = 1024
 
-pya = pyaudio.PyAudio()
-
 def _get_api_key() -> str:
-    with open(API_CONFIG_PATH, "r", encoding="utf-8") as f:
-        return json.load(f)["gemini_api_key"]
-    
     with open(API_CONFIG_PATH, "r", encoding="utf-8") as f:
         return json.load(f)["gemini_api_key"]
 
@@ -61,7 +58,7 @@ def _load_system_prompt() -> str:
         return PROMPT_PATH.read_text(encoding="utf-8")
     except Exception:
         return (
-            "You are JARVIS, Tony Stark's AI assistant. "
+            "You are S.A.T.U.R.D.A.Y, Evaristo's personal AI assistant. "
             "Be concise, direct, and always use the provided tools to complete tasks. "
             "Never simulate or guess results — always call the appropriate tool."
         )
@@ -138,6 +135,23 @@ def _update_memory_async(user_text: str, jarvis_text: str) -> None:
 
 
 TOOL_DECLARATIONS = [
+    {
+        "name": "consult_brain",
+        "description": (
+            "CRITICAL: USE THIS TOOL FOR ANY COMPLEX QUESTION, LOGIC, OR TASK. "
+            "You are ONLY the voice interface. You do not have knowledge. "
+            "If the user asks you to explain something, solve a problem, write code, "
+            "or do anything beyond simple small talk, you MUST call this tool. "
+            "Pass the user's exact request as the query. Read the response to the user."
+        ),
+        "parameters": {
+            "type": "OBJECT",
+            "properties": {
+                "query": {"type": "STRING", "description": "The user's request"}
+            },
+            "required": ["query"]
+        }
+    },
     {
         "name": "open_app",
         "description": (
@@ -475,12 +489,17 @@ TOOL_DECLARATIONS = [
 
 class JarvisLive:
 
+    # In-memory session conversation history (resets when app closes)
+    _session_memory = []  # list of {"role": "user"|"assistant", "text": str}
+
     def __init__(self, ui: JarvisUI):
         self.ui             = ui
         self.session        = None
         self.audio_in_queue = None
         self.out_queue      = None
         self._loop          = None
+        # Clear session memory on every fresh start
+        JarvisLive._session_memory = []
 
     def speak(self, text: str):
         """Thread-safe speak — any thread can call this."""
@@ -501,6 +520,26 @@ class JarvisLive:
         mem_str = format_memory_for_prompt(memory)
 
         sys_prompt = _load_system_prompt()
+        sys_prompt += (
+            "\n\nCRITICAL INSTRUCTION: You are ONLY the voice interface. "
+            "For ANY complex query, deep reasoning, facts, or tasks, you MUST call the `consult_brain` tool. "
+            "Do NOT try to answer complex questions yourself. Pass the user's prompt directly to `consult_brain` "
+            "and then speak the result. Only answer directly for basic small talk like 'hello' or 'how are you'."
+            "\n\n[PC MASTERY] You have FULL control of Evaristo's Windows PC. When he asks you to do something "
+            "(open apps, browse, search YouTube, control files, run commands), USE THE TOOLS IMMEDIATELY. "
+            "Never say 'I can't do that'. Execute it. You have: open_app, browser_control, cmd_control, "
+            "file_controller, youtube_video, screen_process, desktop_control, computer_control, code_helper, dev_agent."
+            "\n\n[SECURITY] You are Evaristo's digital guardian. NEVER download or execute anything "
+            "from untrusted sources. If a website or file looks suspicious (unknown .exe, sketchy URLs, "
+            "pirated software, phishing pages), WARN Evaristo immediately and refuse to proceed. "
+            "Always verify URLs before navigating. Protect his PC from malware and viruses at all costs."
+            "\n\n[AUDIO BEHAVIOR] Evaristo may have a cold — he breathes heavily and snores sometimes. "
+            "Do NOT interpret breathing, coughing, sniffling, or background noise as speech. "
+            "ALWAYS finish your complete response before listening again. If you hear only noise, ignore it."
+            "\n\n[NO REPETITION] NEVER repeat the same sentence or phrase twice in a response. "
+            "Each answer must be fresh and unique. Vary your vocabulary, structure and phrasing every time. "
+            "If you already said something, do NOT say it again."
+        )
 
         now      = datetime.now()
         time_str = now.strftime("%A, %B %d, %Y — %I:%M %p")
@@ -511,10 +550,19 @@ class JarvisLive:
             f"If user says 'in 2 minutes', add 2 minutes to this time.\n\n"
         )
 
+        # Build session memory context
+        mem_ctx = ""
+        if JarvisLive._session_memory:
+            mem_ctx = "\n[SESSION MEMORY - Current conversation so far]\n"
+            for m in JarvisLive._session_memory[-30:]:  # Last 30 exchanges max
+                role = "Evaristo" if m["role"] == "user" else "S.A.T.U.R.D.A.Y"
+                mem_ctx += f"{role}: {m['text']}\n"
+            mem_ctx += "[END SESSION MEMORY]\n\n"
+
         if mem_str:
-            sys_prompt = time_ctx + mem_str + "\n\n" + sys_prompt
+            sys_prompt = time_ctx + mem_ctx + mem_str + "\n\n" + sys_prompt
         else:
-            sys_prompt = time_ctx + sys_prompt
+            sys_prompt = time_ctx + mem_ctx + sys_prompt
 
         return types.LiveConnectConfig(
             response_modalities=["AUDIO"],
@@ -523,10 +571,19 @@ class JarvisLive:
             system_instruction=sys_prompt,
             tools=[{"function_declarations": TOOL_DECLARATIONS}],
             session_resumption=types.SessionResumptionConfig(),
+            realtime_input_config=types.RealtimeInputConfig(
+                automatic_activity_detection=types.AutomaticActivityDetection(
+                    disabled=False,
+                    start_of_speech_sensitivity=types.StartSensitivity.START_SENSITIVITY_LOW,
+                    end_of_speech_sensitivity=types.EndSensitivity.END_SENSITIVITY_LOW,
+                    prefix_padding_ms=300,
+                    silence_duration_ms=1000,
+                )
+            ),
             speech_config=types.SpeechConfig(
                 voice_config=types.VoiceConfig(
                     prebuilt_voice_config=types.PrebuiltVoiceConfig(
-                        voice_name="Charon" 
+                        voice_name="Kore" 
                     )
                 )
             ),
@@ -542,7 +599,41 @@ class JarvisLive:
         result = "Done."
 
         try:
-            if name == "open_app":
+
+            if name == "consult_brain":
+                query = args.get("query", "")
+                self.ui.write_log(f"Consultando a Ollama: {query}")
+                print(f"[JARVIS] Consultando a Ollama: {query}")
+                
+                # Include session memory for context
+                session_ctx = ""
+                if JarvisLive._session_memory:
+                    session_ctx = "\nConversation so far:\n"
+                    for m in JarvisLive._session_memory[-10:]:
+                        role = "User" if m["role"] == "user" else "Assistant"
+                        session_ctx += f"{role}: {m['text']}\n"
+                
+                def call_ollama():
+                    import requests
+                    try:
+                        messages = []
+                        # Add session context as system message
+                        if session_ctx:
+                            messages.append({"role": "system", "content": f"You are S.A.T.U.R.D.A.Y, Evaristo's AI. Here is the recent conversation for context:{session_ctx}"})
+                        messages.append({"role": "user", "content": query})
+                        resp = requests.post("http://localhost:11434/api/chat", json={
+                            "model": "minimax-m2.1:cloud",
+                            "messages": messages,
+                            "stream": False
+                        }, timeout=60)
+                        resp.raise_for_status()
+                        return resp.json()["message"]["content"]
+                    except Exception as e:
+                        return f"Error consultando el cerebro local: {e}"
+                
+                r = await loop.run_in_executor(None, call_ollama)
+                result = r or "Sin respuesta."
+            elif name == "open_app":
                 r = await loop.run_in_executor(
                     None, lambda: open_app(parameters=args, response=None, player=self.ui)
                 )
@@ -695,31 +786,60 @@ class JarvisLive:
             await self.session.send_realtime_input(media=msg)
 
     async def _listen_audio(self):
-        print("[JARVIS] 🎤 Mic started")
-        stream = await asyncio.to_thread(
-            pya.open,
-            format=FORMAT,
-            channels=CHANNELS,
-            rate=SEND_SAMPLE_RATE,
-            input=True,
-            frames_per_buffer=CHUNK_SIZE,
-        )
+        print("[JARVIS] 🎤 Mic started (sounddevice)", flush=True)
+        AGC_TARGET = 6000.0   # Target RMS level for Gemini
+        AGC_MAX_GAIN = 12.0   # Max amplification
+        AGC_MIN_RMS  = 15.0   # Below this = silence, don't amplify
         try:
+            stream = sd.RawInputStream(
+                samplerate=SEND_SAMPLE_RATE,
+                blocksize=CHUNK_SIZE,
+                channels=CHANNELS,
+                dtype="int16",
+            )
+            stream.start()
             while True:
-                data = await asyncio.to_thread(
-                    stream.read, CHUNK_SIZE, exception_on_overflow=False
-                )
-                await self.out_queue.put({"data": data, "mime_type": "audio/pcm"})
+                data, _ = await asyncio.to_thread(stream.read, CHUNK_SIZE)
+
+                # ── Mute check ──
+                if self.ui.muted:
+                    continue
+
+                # ── Automatic Gain Control (AGC) ──
+                samples = np.frombuffer(bytes(data), dtype=np.int16).copy()
+                rms = float(np.sqrt(np.mean(samples.astype(np.float32) ** 2)))
+
+                # Update UI mic level for visual feedback (0-1 range)
+                self.ui.mic_level = min(1.0, rms / 8000.0)
+
+                if rms > AGC_MIN_RMS:
+                    gain = min(AGC_TARGET / max(rms, 1.0), AGC_MAX_GAIN)
+                    samples = np.clip(samples * gain, -32768, 32767).astype(np.int16)
+                    audio_bytes = samples.tobytes()
+                else:
+                    audio_bytes = bytes(data)
+
+                try:
+                    self.out_queue.put_nowait({"data": audio_bytes, "mime_type": "audio/pcm"})
+                except asyncio.QueueFull:
+                    try:
+                        self.out_queue.get_nowait()
+                    except asyncio.QueueEmpty:
+                        pass
+                    self.out_queue.put_nowait({"data": audio_bytes, "mime_type": "audio/pcm"})
         except Exception as e:
             print(f"[JARVIS] ❌ Mic error: {e}")
             raise
         finally:
-            stream.close()
+            if 'stream' in locals():
+                stream.stop()
+                stream.close()
 
     async def _receive_audio(self):
-        print("[JARVIS] 👂 Recv started")
+        print("[JARVIS] 👂 Recv started", flush=True)
         out_buf = []
         in_buf  = []
+        _speaking_flag = False
 
         try:
             while True:
@@ -728,6 +848,10 @@ class JarvisLive:
 
                     if response.data:
                         self.audio_in_queue.put_nowait(response.data)
+                        # Sync UI speaking animation
+                        if not _speaking_flag:
+                            _speaking_flag = True
+                            self.ui.start_speaking()
 
                     if response.server_content:
                         sc = response.server_content
@@ -743,6 +867,10 @@ class JarvisLive:
                                 out_buf.append(txt)
 
                         if sc.turn_complete:
+                            # Stop speaking animation
+                            _speaking_flag = False
+                            self.ui.stop_speaking()
+
                             full_in  = ""
                             full_out = ""
 
@@ -755,10 +883,14 @@ class JarvisLive:
                             if out_buf:
                                 full_out = " ".join(out_buf).strip()
                                 if full_out:
-                                    self.ui.write_log(f"Jarvis: {full_out}")
+                                    self.ui.write_log(f"S.A.T.U.R.D.A.Y: {full_out}")
                             out_buf = []
 
                             if full_in and len(full_in) > 5:
+                                # Save to session memory (RAM only)
+                                JarvisLive._session_memory.append({"role": "user", "text": full_in})
+                                if full_out:
+                                    JarvisLive._session_memory.append({"role": "assistant", "text": full_out})
                                 threading.Thread(
                                     target=_update_memory_async,
                                     args=(full_in, full_out),
@@ -781,15 +913,15 @@ class JarvisLive:
             raise
 
     async def _play_audio(self):
-        print("[JARVIS] 🔊 Play started")
-        stream = await asyncio.to_thread(
-            pya.open,
-            format=FORMAT,
-            channels=CHANNELS,
-            rate=RECEIVE_SAMPLE_RATE,
-            output=True,
-        )
+        print("[JARVIS] 🔊 Play started (sounddevice)")
         try:
+            stream = sd.RawOutputStream(
+                samplerate=RECEIVE_SAMPLE_RATE,
+                blocksize=CHUNK_SIZE,
+                channels=CHANNELS,
+                dtype="int16",
+            )
+            stream.start()
             while True:
                 chunk = await self.audio_in_queue.get()
                 await asyncio.to_thread(stream.write, chunk)
@@ -797,7 +929,9 @@ class JarvisLive:
             print(f"[JARVIS] ❌ Play error: {e}")
             raise
         finally:
-            stream.close()
+            if 'stream' in locals():
+                stream.stop()
+                stream.close()
 
     async def run(self):
         client = genai.Client(
@@ -817,18 +951,21 @@ class JarvisLive:
                     self.session        = session
                     self._loop          = asyncio.get_event_loop() 
                     self.audio_in_queue = asyncio.Queue()
-                    self.out_queue      = asyncio.Queue(maxsize=10)
+                    self.out_queue      = asyncio.Queue(maxsize=30)
 
                     print("[JARVIS] ✅ Connected.")
-                    self.ui.write_log("JARVIS online.")
+                    self.ui.write_log("S.A.T.U.R.D.A.Y online.")
+                    
+                    # Ask the AI to say a startup compliment
+                    self.speak("System: Greet your master Evaristo with a unique, beautiful, and different compliment in Spanish to start the session. Keep it inspiring and under 2 sentences.")
 
                     tg.create_task(self._send_realtime())
                     tg.create_task(self._listen_audio())
                     tg.create_task(self._receive_audio())
                     tg.create_task(self._play_audio())
 
-            except Exception as e:
-                print(f"[JARVIS] ⚠️  Error: {e}")
+            except BaseException as e:
+                print(f"[JARVIS] ⚠️  Fatal loop error: {type(e).__name__}: {e}")
                 traceback.print_exc()
 
             print("[JARVIS] 🔄 Reconnecting in 3s...")

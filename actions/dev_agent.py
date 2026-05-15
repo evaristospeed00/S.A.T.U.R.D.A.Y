@@ -24,7 +24,7 @@ def get_base_dir():
 
 BASE_DIR           = get_base_dir()
 API_CONFIG_PATH    = BASE_DIR / "config" / "api_keys.json"
-PROJECTS_DIR       = Path.home() / "Desktop" / "JarvisProjects"
+PROJECTS_DIR       = Path.home() / "Desktop" / "SaturdayProjects"
 MAX_FIX_ATTEMPTS   = 4
 MODEL_PLANNER      = "gemini-2.5-flash"
 MODEL_WRITER       = "gemini-2.5-flash-lite"
@@ -36,9 +36,9 @@ def _get_api_key() -> str:
 
 
 def _get_model(model_name: str):
-    import google.generativeai as genai
-    genai.configure(api_key=_get_api_key())
-    return genai.GenerativeModel(model_name)
+    from core.ollama_client import GenerativeModel as genai_GenerativeModel, configure as genai_configure
+    genai_configure(api_key=_get_api_key())
+    return genai_GenerativeModel(model_name)
 
 
 def _clean_code(text: str) -> str:
@@ -352,7 +352,7 @@ def _build_project(
     try:
         plan = _plan_project(description, language)
     except RateLimitError:
-        msg = "You have reached the rate limit, sir. Please try again shortly."
+        msg = "You have reached the rate limit. Please try again shortly."
         if speak: speak(msg)
         return msg
     except ValueError as e:
@@ -360,7 +360,7 @@ def _build_project(
         if speak: speak(msg)
         return msg
 
-    proj_name = project_name or plan.get("project_name", "jarvis_project")
+    proj_name = project_name or plan.get("project_name", "saturday_project")
     proj_name = re.sub(r"[^\w\-]", "_", proj_name)
     project_dir = PROJECTS_DIR / proj_name
     project_dir.mkdir(parents=True, exist_ok=True)
@@ -388,7 +388,7 @@ def _build_project(
             )
             file_codes[file_path] = code
         except RateLimitError:
-            msg = "You have reached the rate limit, sir. Please try again shortly."
+            msg = "You have reached the rate limit. Please try again shortly."
             if speak: speak(msg)
             return msg
         except Exception as e:
@@ -396,7 +396,7 @@ def _build_project(
             continue
 
     if not file_codes:
-        msg = "I could not write any files for this project, sir."
+        msg = "I could not write any files for this project."
         if speak: speak(msg)
         return msg
 
@@ -415,7 +415,7 @@ def _build_project(
 
         if not _has_error(last_output):
             msg = (
-                f"Project '{proj_name}' is working, sir. "
+                f"Project '{proj_name}' is working. "
                 f"Built in {attempt} attempt{'s' if attempt > 1 else ''}. "
                 f"Opened in VSCode at {project_dir}."
             )
@@ -443,14 +443,14 @@ def _build_project(
             )
             file_codes[error_file] = fixed
         except RateLimitError:
-            msg = "You have reached the rate limit, sir. Please try again shortly."
+            msg = "You have reached the rate limit. Please try again shortly."
             if speak: speak(msg)
             return msg
         except Exception as e:
             log(f"Fix failed: {e}")
 
     msg = (
-        f"I was unable to get '{proj_name}' working after {MAX_FIX_ATTEMPTS} attempts, sir. "
+        f"I was unable to get '{proj_name}' working after {MAX_FIX_ATTEMPTS} attempts. "
         f"The project is saved at {project_dir} — you can open it in VSCode and check manually."
     )
     if speak: speak(msg)
@@ -479,7 +479,7 @@ def dev_agent(
     timeout      = int(p.get("timeout", 30))
 
     if not description:
-        return "Please describe the project you want me to build, sir."
+        return "Please describe the project you want me to build."
 
     return _build_project(
         description  = description,

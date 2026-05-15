@@ -1,0 +1,2 @@
+"import os\n\nfilepath = r\"c:\\Users\\Ephem\\Mark-XXX\\ui.py\"\nwith open(filepath, 'r', encoding='utf-8') as f:\n    content = f.read()\n\n# Replace the API key check\nold_check = \"\"\"        self._api_key_ready = self._api_keys_exist()\n        if not
+<truncated 412 bytes>

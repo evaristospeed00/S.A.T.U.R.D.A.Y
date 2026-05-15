@@ -1,0 +1,23 @@
+[
+  "[{\"AllowMultiple\":false,\"EndLine\":8,\"ReplacementContent\":\"import asyncio\\nimport threading\\nimport json\\nimport random\\nimport re\\nimport sys\\nimport traceback\\nimport struct\\nimport math\\nimport difflib\\nfrom pathlib import Path\",\"StartLine\":1,\"TargetCont\n<truncated 7816 bytes>",
+  "[{\"AllowMultiple\":false,\"EndLine\":9,\"ReplacementContent\":\"import traceback\\nimport struct\\nimport math\\nimport difflib\\nfrom pathlib import Path\",\"StartLine\":7,\"TargetContent\":\"import traceback\\nfrom pathlib import Path\\n\\n\"}]",
+  "[{\"AllowMultiple\":false,\"EndLine\":10,\"ReplacementContent\":\"from pathlib import Path\\n\\nif hasattr(sys.stdout, \\\"reconfigure\\\"):\",\"StartLine\":10,\"TargetContent\":\"from pathlib import Pathif hasattr(sys.stdout, \\\"reconfigure\\\"):\"}]",
+  "[{\"AllowMultiple\":false,\"EndLine\":1107,\"ReplacementContent\":\"    async def _deliver_greeting(self):\\n        if not self.audio_enabled or self._greeted:\\n            return\\n        self._greeted = True\\n        await asyncio.sleep(0.8)\\n        greeting =\n<truncated 765 bytes>",
+  "[{\"AllowMultiple\":false,\"EndLine\":985,\"ReplacementContent\":\"        INTERRUPT_THRESHOLD = 800\\n\\n        try:\\n            while True:\\n                data = await asyncio.to_thread(_read_input_chunk, stream)\\n                \\n                # If AI is \n<truncated 2927 bytes>",
+  [
+    {
+      "StartLine": "969",
+      "EndLine": "1005",
+      "TargetContent": "\"    async def _listen_audio_live(self):\\n        if not self.audio_enabled:\\n            return\\n        self.ui.set_listening()\\n        _console_log(f\\\"[Saturday] Mic started ({AUDIO_BACKEND})\\\")\\n        stream = await asyncio.to_thread(_open_input_str\n<truncated 1267 bytes>",
+      "ReplacementContent": "\"    async def _listen_audio_live(self):\\n        if not self.audio_enabled:\\n            return\\n        self.ui.set_listening()\\n        _console_log(f\\\"[Saturday] Mic started ({AUDIO_BACKEND})\\\")\\n        stream = await asyncio.to_thread(_open_input_str\n<truncated 1473 bytes>"
+    }
+  ],
+  [
+    {
+      "StartLine": "7",
+      "EndLine": "10",
+      "TargetContent": "\"import traceback\\nimport struct\\nimport math\\nimport difflib\\nfrom pathlib import Path\"",
+      "ReplacementContent": "\"import traceback\\nimport difflib\\nfrom pathlib import Path\""
+    }
+  ]
+]

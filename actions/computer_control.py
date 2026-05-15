@@ -336,7 +336,7 @@ def _analyze_screen_for_element(description: str) -> tuple[int, int] | None:
     of a described element on screen. Returns (x, y) or None.
     """
     try:
-        import google.generativeai as genai
+        from core.ollama_client import GenerativeModel as genai_GenerativeModel, configure as genai_configure
         import io
 
         cfg_path = API_CONFIG_PATH
@@ -344,7 +344,7 @@ def _analyze_screen_for_element(description: str) -> tuple[int, int] | None:
             api_key = json.load(f)["gemini_api_key"]
 
         genai.configure(api_key=api_key)
-        model = genai.GenerativeModel("gemini-2.5-flash-lite")
+        model = genai_GenerativeModel("gemini-2.5-flash-lite")
 
 
         _ensure_pyautogui()
@@ -415,7 +415,7 @@ def computer_control(
     action = (parameters or {}).get("action", "").lower().strip()
 
     if not action:
-        return "Please specify an action for computer_control, sir."
+        return "Please specify an action for computer_control."
 
     if player:
         player.write_log(f"[Computer] {action}")

@@ -20,7 +20,14 @@ import threading
 import cv2
 import mss
 import mss.tools
-import pyaudio
+try:
+    import pyaudio
+except ImportError:
+    pyaudio = None
+try:
+    import sounddevice as sd
+except ImportError:
+    sd = None
 from pathlib import Path
 
 try:
@@ -41,24 +48,61 @@ BASE_DIR        = get_base_dir()
 API_CONFIG_PATH = BASE_DIR / "config" / "api_keys.json"
 
 LIVE_MODEL          = "models/gemini-2.5-flash-native-audio-preview-12-2025"
-FORMAT              = pyaudio.paInt16
+FORMAT              = pyaudio.paInt16 if pyaudio else "int16"
 CHANNELS            = 1
 RECEIVE_SAMPLE_RATE = 24000
 CHUNK_SIZE          = 1024
+AUDIO_BACKEND = "pyaudio" if pyaudio is not None else "sounddevice" if sd is not None else None
+AUDIO_BACKEND_AVAILABLE = AUDIO_BACKEND is not None
 
 IMG_MAX_W = 640
 IMG_MAX_H = 360
 JPEG_Q    = 55
 
 SYSTEM_PROMPT = (
-    "You are JARVIS from Iron Man movies. "
-    "Analyze images with technical precision and intelligence. "
+    "You are Saturday, an elegant visual AI assistant. "
+    "Analyze images with technical precision and clear judgment. "
     "Help the user in a way they can understand — don't be overly complex. "
-    "Be concise, smart, and helpful like Tony Stark's AI assistant. "
-    "Respond in maximum 2 short sentences. Speed is priority. "
-    "Address the user as 'sir' for a tone of respect. "
-    "Ask if the user needs any further help with their problem."
+    "Respond in a warm, light, feminine tone in at most 2 short sentences. "
+    "Do not mention Iron Man, JARVIS, or call the user 'sir'. "
+    "Ask if they want one more quick detail only when it is useful."
 )
+
+
+def _open_output_stream(pya_instance):
+    if AUDIO_BACKEND == "pyaudio":
+        return pya_instance.open(
+            format=FORMAT,
+            channels=CHANNELS,
+            rate=RECEIVE_SAMPLE_RATE,
+            output=True,
+        )
+    if AUDIO_BACKEND == "sounddevice":
+        stream = sd.RawOutputStream(
+            samplerate=RECEIVE_SAMPLE_RATE,
+            blocksize=CHUNK_SIZE,
+            channels=CHANNELS,
+            dtype="int16",
+        )
+        stream.start()
+        return stream
+    raise RuntimeError("No audio backend available.")
+
+
+def _write_output_chunk(stream, chunk):
+    stream.write(chunk)
+
+
+def _close_output_stream(stream):
+    try:
+        if hasattr(stream, "stop"):
+            stream.stop()
+    except Exception:
+        pass
+    try:
+        stream.close()
+    except Exception:
+        pass
 
 
 def _get_api_key() -> str:
@@ -183,7 +227,7 @@ class _LiveSession:
         self._audio_in:  asyncio.Queue | None             = None
         self._ready:     threading.Event                  = threading.Event()
         self._player                                      = None
-        self._pya                                         = pyaudio.PyAudio()
+        self._pya                                         = pyaudio.PyAudio() if pyaudio else None
         self._send_lock: asyncio.Lock | None              = None
 
     def start(self, player=None):
@@ -214,18 +258,20 @@ class _LiveSession:
             http_options={"api_version": "v1beta"}
         )
 
-        config = types.LiveConnectConfig(
-            response_modalities=["AUDIO"],
-            output_audio_transcription={},
-            system_instruction=SYSTEM_PROMPT,
-            speech_config=types.SpeechConfig(
+        config_kwargs = {
+            "response_modalities": ["AUDIO"] if AUDIO_BACKEND_AVAILABLE else ["TEXT"],
+            "system_instruction": SYSTEM_PROMPT,
+        }
+        if AUDIO_BACKEND_AVAILABLE:
+            config_kwargs["output_audio_transcription"] = {}
+            config_kwargs["speech_config"] = types.SpeechConfig(
                 voice_config=types.VoiceConfig(
                     prebuilt_voice_config=types.PrebuiltVoiceConfig(
-                        voice_name="Charon"
+                        voice_name="Aoede"
                     )
                 )
-            ),
-        )
+            )
+        config = types.LiveConnectConfig(**config_kwargs)
 
         while True:
             try:
@@ -291,7 +337,7 @@ class _LiveSession:
                     if transcript_buf and self._player:
                         full = re.sub(r'\s+', ' ', " ".join(transcript_buf)).strip()
                         if full:
-                            self._player.write_log(f"Jarvis: {full}")
+                            self._player.write_log(f"Saturday: {full}")
                             print(f"[ScreenProcess] 💬 {full}")
                     transcript_buf = []
 
@@ -301,17 +347,17 @@ class _LiveSession:
             await asyncio.sleep(0.3)
 
     async def _play_loop(self):
-        stream = await asyncio.to_thread(
-            self._pya.open,
-            format=FORMAT, channels=CHANNELS,
-            rate=RECEIVE_SAMPLE_RATE, output=True,
-        )
+        if not AUDIO_BACKEND_AVAILABLE or self._pya is None or FORMAT is None:
+            if AUDIO_BACKEND != "sounddevice":
+                while True:
+                    await asyncio.sleep(3600)
+        stream = await asyncio.to_thread(_open_output_stream, self._pya)
         try:
             while True:
                 chunk = await self._audio_in.get()
-                await asyncio.to_thread(stream.write, chunk)
+                await asyncio.to_thread(_write_output_chunk, stream, chunk)
         finally:
-            stream.close()
+            await asyncio.to_thread(_close_output_stream, stream)
 
     def analyze(self, image_bytes: bytes, mime_type: str, user_text: str):
         """Called from main thread — puts image into async queue."""
@@ -345,6 +391,12 @@ def screen_process(
     player=None,
     session_memory=None,
 ) -> bool:
+    if not AUDIO_BACKEND_AVAILABLE:
+        if player:
+            player.write_log("SYS: Vision speech is unavailable because PyAudio is not installed.")
+        print("[ScreenProcess] Audio backend unavailable.")
+        return False
+
     user_text = (parameters or {}).get("text") or (parameters or {}).get("user_text", "")
     user_text = (user_text or "").strip()
     if not user_text:

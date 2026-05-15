@@ -55,5 +55,5 @@ Instagram Account: [text](https://www.instagram.com/fatihmakes/)
 Personal and non-commercial use only.
 Licensed under **Creative Commons BY-NC 4.0**.
 
-Engineered by a 17-year-old building a real JARVIS-style assistant.
+Engineered as a real-time desktop assistant experience, now reimagined as Saturday.
 ⭐ Star the repository to support the project.

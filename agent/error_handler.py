@@ -78,7 +78,7 @@ def analyze_error(
             "user_message": str
         }
     """
-    import google.generativeai as genai
+    from core.ollama_client import GenerativeModel as genai_GenerativeModel, configure as genai_configure
 
     # If we've already retried enough, escalate to replan
     if attempt >= max_attempts:
@@ -88,11 +88,11 @@ def analyze_error(
             "reason":        f"Failed {attempt} times: {error[:100]}",
             "fix_suggestion": "Try a completely different approach or tool",
             "max_retries":   0,
-            "user_message":  "Trying a different approach, sir."
+            "user_message":  "Trying a different approach."
         }
 
-    genai.configure(api_key=_get_api_key())
-    model = genai.GenerativeModel(
+    genai_configure(api_key=_get_api_key())
+    model = genai_GenerativeModel(
         model_name="gemini-2.5-flash-lite",
         system_instruction=ERROR_ANALYST_PROMPT
     )
@@ -126,7 +126,7 @@ Attempt number: {attempt}"""
 
         if step.get("critical") and result["decision"] == ErrorDecision.SKIP:
             result["decision"]     = ErrorDecision.REPLAN
-            result["user_message"] = "This step is critical — finding alternative approach, sir."
+            result["user_message"] = "This step is critical - finding an alternative approach."
 
         print(f"[ErrorHandler] Decision: {result['decision'].value} — {result.get('reason', '')}")
         return result
@@ -138,7 +138,7 @@ Attempt number: {attempt}"""
             "reason":         str(e),
             "fix_suggestion": "Try alternative approach",
             "max_retries":    1,
-            "user_message":   "Encountered an issue, adjusting approach, sir."
+            "user_message":   "Encountered an issue, adjusting approach."
         }
 
 
@@ -149,10 +149,10 @@ def generate_fix(step: dict, error: str, fix_suggestion: str) -> dict:
 
     Returns a modified step dict.
     """
-    import google.generativeai as genai
+    from core.ollama_client import GenerativeModel as genai_GenerativeModel, configure as genai_configure
 
-    genai.configure(api_key=_get_api_key())
-    model = genai.GenerativeModel(model_name="gemini-2.0-flash")
+    genai_configure(api_key=_get_api_key())
+    model = genai_GenerativeModel(model_name="gemini-2.0-flash")
 
     prompt = f"""A task step failed. Generate a replacement step.
 
